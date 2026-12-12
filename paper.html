@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Paper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="paper">
+  <main class="wrap" id="main"><div class="skeleton" style="margin-top:40px;height:160px"></div></main>
+
+  <script src="app.js"></script>
+  <script src="preview.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const id = params.get("id");
+    const main = document.getElementById("main");
+
+    (async () => {
+      let p;
+      // Count one read per browser per paper.
+      const seenKey = "cr.seen." + id;
+      try {
+        p = await api(`/api/papers/${encodeURIComponent(id)}${localStorage.getItem(seenKey) ? "" : "?view=1"}`);
+        localStorage.setItem(seenKey, "1");
+      } catch (e) {
+        main.innerHTML = `<div class="empty" style="margin-top:40px"><strong>Paper not found.</strong> ${esc(e.message)} <a href="explore.html">Browse papers</a></div>`;
+        return;
+      }
+      document.title = `${p.title} · ${SITE.name}`;
+      const voted = localStorage.getItem("cr.voted." + id) === "1";
+      const year = p.year || new Date(p.createdAt * 1000).getFullYear();
+      const link = location.origin + `paper.html?id=${encodeURIComponent(p.id)}`;
+      const citation = `${p.authors} (${year}). ${p.title} [Preprint; ${p.type}, ${p.school}]. ${SITE.name}, ${paperCode(p)}. ${link}`;
+
+      main.innerHTML = `
+        ${params.get("new") ? `<div class="banner"><span class="b-icon">${icon("check")}</span><div><strong>Your paper is live!</strong>
+          Share its link with your teachers, friends and on your college applications.</div></div>` : ""}
+        <header class="paper-hero subj" style="--h:${subjectHue(p.subject)}">
+          <div class="crumbs">${subjectPill(p.subject)}<span class="muted small">${esc(p.type)}</span>
+            ${p.pick ? `<span class="pick">${icon("star")} Curators’ pick</span>` : ""}</div>
+          <p class="notice small" style="margin:12px 0 0"><strong>Preprint.</strong> Posted by the author; not peer reviewed or formally published. <a href="about.html#preprints">Learn more</a></p>
+          <h1 class="paper-title">${esc(p.title)}</h1>
+          <div class="who">${avatar(p.authors)}<div class="names">
+            <div>${esc(p.authors)}</div>
+            <div class="muted"><a href="${schoolUrl(p.school)}">${esc(p.school)}</a>${p.grade ? " · " + esc(p.grade) : ""} · Posted ${timeAgo(p.createdAt)}</div>
+          </div></div>
+        </header>
+        <div class="paper-layout">
+          <article>
+            <h2>Abstract</h2>
+            <p class="abstract-box">${esc(p.abstract)}</p>
+            ${p.tags.length ? `<p class="tags">${p.tags.map((t) => `<a href="explore.html?tag=${encodeURIComponent(t)}">#${esc(t)}</a>`).join("")}</p>` : ""}
+            ${p.pdf ? `<h2>Full paper</h2><iframe class="pdf-frame" src="${p.pdf}" title="Paper PDF"></iframe>
+                       <p class="small"><a href="${p.pdf}" target="_blank" rel="noopener">Open the PDF in a new tab ↗</a></p>` : ""}
+            ${p.body ? `<h2>Full text</h2><div class="fulltext">${esc(p.body)}</div>` : ""}
+          </article>
+          <aside class="side">
+            <div class="panel">
+              <div class="vote-row">
+                <div class="metric"><strong id="votes">${fmt(p.upvotes)}</strong><span>upvotes</span></div>
+                <div class="metric"><strong>${fmt(p.views)}</strong><span>read${p.views === 1 ? "" : "s"}</span></div>
+              </div>
+              <button class="btn ghost vote ${voted ? "on" : ""}" id="vote">${icon("up")} <span id="vote-label">${voted ? "Upvoted" : "Upvote"}</span></button>
+            </div>
+            <div class="panel">
+              <h4>Share</h4>
+              <p class="small muted" style="margin:0 0 12px">More shares, more readers, higher on Trending.</p>
+              <button class="btn primary block" id="share">${icon("link")} <span>Copy link</span></button>
+            </div>
+            <div class="panel">
+              <h4>Cite this paper</h4>
+              <p class="cite" id="cite">${esc(citation)}</p>
+              <button class="btn ghost sm" id="copy-cite">${icon("copy")} <span>Copy citation</span></button>
+            </div>
+            ${p.pdf ? `<a class="btn ghost block" href="${p.pdf}" download>${icon("download")} Download PDF</a>` : ""}
+            <p style="text-align:center"><a href="#" id="report" class="report-link">${icon("flag")} Report this paper</a></p>
+          </aside>
+        </div>
+        <div class="section-head"><div><h2>More from ${esc(p.subject)}</h2></div></div>
+        <div class="grid" id="related"></div>`;
+      const copy = async (text, btn, label) => {
+        try { await navigator.clipboard.writeText(text); } catch {}
+        const span = btn.querySelector("span") || btn;
+        const old = span.textContent; span.textContent = label;
+        setTimeout(() => (span.textContent = old), 1500);
+      };
+      document.getElementById("share").onclick = (e) => {
+        if (navigator.share) navigator.share({ title: p.title, url: link }).catch(() => {});
+        else copy(link, e.currentTarget, "Link copied!");
+      };
+      document.getElementById("copy-cite").onclick = (e) => copy(citation, e.currentTarget, "Copied!");
+
+      document.getElementById("vote").onclick = async (e) => {
+        const btn = e.currentTarget;
+        try {
+          const r = await api(`/api/papers/${encodeURIComponent(id)}/upvote`, { method: "POST", body: { voter: voterId() } });
+          document.getElementById("votes").textContent = fmt(r.upvotes);
+          btn.classList.toggle("on", r.voted);
+          document.getElementById("vote-label").textContent = r.voted ? "Upvoted" : "Upvote";
+          localStorage.setItem("cr.voted." + id, r.voted ? "1" : "0");
+        } catch (err) { alert(err.message); }
+      };
+
+      document.getElementById("report").onclick = async (e) => {
+        e.preventDefault();
+        const reason = prompt("What’s wrong with this paper? (plagiarism, personal info, spam, inappropriate…)");
+        if (!reason) return;
+        try {
+          await api(`/api/papers/${encodeURIComponent(id)}/report`, { method: "POST", body: { reason } });
+          alert("Thanks. The curators will take a look.");
+        } catch (err) { alert(err.message); }
+      };
+
+      const rel = await api(`/api/papers?subject=${encodeURIComponent(p.subject)}&sort=trending&limit=4`);
+      const others = rel.papers.filter((x) => x.id !== p.id).slice(0, 3);
+      document.getElementById("related").replaceChildren(...(others.length ? others.map(card)
+        : [emptyBox(`No other ${esc(p.subject)} papers yet.`)]));
+    })();
+  </script>
+</body>
+</html>

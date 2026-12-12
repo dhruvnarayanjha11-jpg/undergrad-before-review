@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Post your paper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="post">
+  <main class="wrap narrow">
+    <div class="page-head">
+      <h1>Post your paper</h1>
+      <p class="lead">Takes about 3 minutes. Your paper goes live right away with its own link you can share
+        with teachers, colleges and friends.</p>
+      <p class="notice">Papers appear as <strong>preprints</strong>: they are not peer reviewed or formally published. <a href="about.html#preprints" target="_blank">What this means</a></p>
+    </div>
+    <form class="stack" id="form" novalidate style="margin-top:28px">
+      <section class="form-card">
+        <div class="step"><b>1</b><h3>About the paper</h3></div>
+        <label>Title <input name="title" maxlength="200" required /></label>
+        <div class="row">
+          <label>Subject <select name="subject" id="subject" required><option value="">Choose…</option></select></label>
+          <label>Type of paper <select name="type" id="type" required><option value="">Choose…</option></select></label>
+        </div>
+        <label>Abstract / summary
+          <span class="hint">2–6 sentences: your question, what you did, what you found. This is what people see first.</span>
+          <textarea name="abstract" rows="6" maxlength="3000" required></textarea></label>
+        <label>Tags <span class="hint">Up to 6, comma separated, e.g. climate, social media, AP Research</span>
+          <input name="tags" /></label>
+      </section>
+
+      <section class="form-card">
+        <div class="step"><b>2</b><h3>About you</h3></div>
+        <fieldset class="choice">
+          <legend>How should your name appear?</legend>
+          <label class="radio"><input type="radio" name="credit" value="named" checked /> <span><strong>With my name</strong><span class="hint">Your name is shown on the paper and in its citation.</span></span></label>
+          <label class="radio"><input type="radio" name="credit" value="anonymous" /> <span><strong>Anonymously</strong><span class="hint">The paper is credited to “Anonymous”. Your school is still shown.</span></span></label>
+        </fieldset>
+        <label id="authors-field">Author name(s)
+          <span class="hint">Separate co-authors with commas. First name and last initial is fine.</span>
+          <input name="authors" maxlength="200" required /></label>
+        <label>School
+          <span class="hint">Your school’s full official name, so papers from the same school are grouped together.</span>
+          <input name="school" maxlength="120" required list="school-list" /></label>
+        <datalist id="school-list"></datalist>
+        <div class="row">
+          <label>Grade when written <select name="grade">
+            <option value="">Prefer not to say</option><option>9th grade</option><option>10th grade</option>
+            <option>11th grade</option><option>12th grade</option></select></label>
+          <label>Year written <input name="year" type="number" min="2000" max="2100" id="year" /></label>
+        </div>
+      </section>
+
+      <section class="form-card">
+        <div class="step"><b>3</b><h3>Your paper</h3></div>
+        <div class="drop" id="drop" role="button" tabindex="0">
+          <input type="file" id="file" accept="application/pdf" hidden />
+          <div class="d-icon" id="d-icon"></div>
+          <span id="drop-text"><strong>Click to upload a PDF</strong> or drag it here<br/><span class="small">Up to 15 MB</span></span>
+        </div>
+        <p class="or">or paste the full text</p>
+        <label><span class="hint" style="margin:0">If you don’t have a PDF.</span>
+          <textarea name="body" rows="8" aria-label="Full text"></textarea></label>
+        <label class="check"><input type="checkbox" name="agree" required />
+          <span>This is my own work (and any co-authors agree to posting it). It doesn’t include anyone’s private
+          information, and I’m OK with it being public. I’m 13 or older. I’ve read the
+          <a href="about.html#guidelines" target="_blank">posting guidelines</a>.</span></label>
+        <div id="error" class="msg err" hidden></div>
+        <button class="btn primary big block" id="submit" type="submit">Publish to the archive</button>
+      </section>
+    </form>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="preview.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const form = $("form");
+    let pdfData = null;
+    $("d-icon").innerHTML = icon("upload");
+    $("year").value = new Date().getFullYear();
+    const authorsInput = form.elements.authors;
+    function syncCredit() {
+      const anon = form.elements.credit.value === "anonymous";
+      $("authors-field").hidden = anon;
+      authorsInput.required = !anon;
+    }
+    form.querySelectorAll('input[name="credit"]').forEach((r) => r.addEventListener("change", syncCredit));
+
+    api("/api/meta").then((m) => {
+      $("subject").append(...m.subjects.map((s) => new Option(s)));
+      $("type").append(...m.types.map((t) => new Option(t)));
+      $("school-list").append(...m.topSchools.map((s) => new Option(s.school)));
+    });
+
+    function takeFile(file) {
+      if (!file) return;
+      if (file.type !== "application/pdf") return showError("Please choose a PDF file.");
+      if (file.size > 15 * 1024 * 1024) return showError("That PDF is over 15 MB.");
+      const reader = new FileReader();
+      reader.onload = () => {
+        pdfData = reader.result;
+        $("drop").classList.add("has");
+        $("d-icon").innerHTML = icon("check");
+        $("drop-text").innerHTML = `<strong>${esc(file.name)}</strong><br/><span class="small">${(file.size / 1048576).toFixed(1)} MB · click to change</span>`;
+        showError("");
+      };
+      reader.readAsDataURL(file);
+    }
+    $("drop").addEventListener("click", () => $("file").click());
+    $("drop").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+    $("file").addEventListener("change", () => takeFile($("file").files[0]));
+    $("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("has"); });
+    $("drop").addEventListener("dragleave", () => { if (!pdfData) $("drop").classList.remove("has"); });
+    $("drop").addEventListener("drop", (e) => { e.preventDefault(); takeFile(e.dataTransfer.files[0]); });
+
+    function showError(msg) {
+      $("error").textContent = msg;
+      $("error").hidden = !msg;
+      if (msg) $("error").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(form));
+      if (!form.checkValidity()) {
+        const bad = form.querySelector(":invalid");
+        return showError(bad.type === "checkbox" ? "Please tick the agreement box." :
+          `Please fill in “${bad.closest("label").childNodes[0].textContent.trim()}”.`);
+      }
+      if (!pdfData && (f.body || "").trim().length < 200) return showError("Upload a PDF or paste your paper’s full text.");
+      $("submit").disabled = true;
+      $("submit").textContent = "Publishing…";
+      try {
+        const { id } = await api("/api/papers", { method: "POST", body: { ...f, agree: true, anonymous: f.credit === "anonymous", pdf: pdfData } });
+        location.href = `paper.html?id=${encodeURIComponent(id)}&new=1`;
+      } catch (err) {
+        showError(err.message);
+        $("submit").disabled = false;
+        $("submit").textContent = "Publish to the archive";
+      }
+    });
+  </script>
+</body>
+</html>

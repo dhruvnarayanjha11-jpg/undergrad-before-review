@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browse</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="explore">
+  <main class="wrap">
+    <div class="page-head">
+      <h1 id="heading">Browse papers</h1>
+      <p class="muted" id="sub">Every paper on the archive, newest and most read first.</p>
+    </div>
+    <div class="filterbar">
+      <form class="toolbar" id="filters">
+        <div class="search"><span id="search-ico"></span><input id="q" type="search" placeholder="Search titles, abstracts, authors, schools, tags…" /></div>
+        <select id="subject"><option value="">All subjects</option></select>
+        <select id="type"><option value="">All types</option></select>
+      </form>
+      <div class="sortrow">
+        <div class="seg" id="sorts">
+          <span class="chip" data-sort="trending">Trending</span>
+          <span class="chip" data-sort="new">Newest</span>
+          <span class="chip" data-sort="top">Most upvoted</span>
+          <span class="chip" data-sort="views">Most read</span>
+          <span class="chip" data-picks="1">Curators’ picks</span>
+        </div>
+        <span class="count" id="count"></span>
+      </div>
+    </div>
+    <div class="grid" id="results" style="margin-top:16px"></div>
+    <p style="text-align:center;margin-top:28px"><button class="btn ghost" id="more" hidden>Load more</button></p>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="preview.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const state = {
+      q: params.get("q") || "", subject: params.get("subject") || "", school: params.get("school") || "",
+      tag: params.get("tag") || "", sort: params.get("sort") || "trending", picks: params.get("picks") || "",
+      offset: 0,
+    };
+    const $ = (id) => document.getElementById(id);
+    $("search-ico").innerHTML = icon("search");
+    skeletons("results", 6);
+    let typeFilter = "";
+
+    if (state.school) {
+      $("heading").textContent = state.school;
+      $("sub").innerHTML = `Research posted by students at ${esc(state.school)}. <a href="explore.html">See all schools</a>`;
+      document.title = `${state.school} · ${SITE.name}`;
+    } else if (state.tag) {
+      $("heading").textContent = "#" + state.tag;
+      $("sub").innerHTML = `Papers tagged “${esc(state.tag)}”. <a href="explore.html">Clear</a>`;
+    }
+
+    async function load(append = false) {
+      if (!append) state.offset = 0;
+      const qs = new URLSearchParams({ limit: 24, offset: state.offset, sort: state.sort });
+      for (const k of ["q", "subject", "school", "tag", "picks"]) if (state[k]) qs.set(k, state[k]);
+      const data = await api("/api/papers?" + qs);
+      let papers = data.papers;
+      if (typeFilter) papers = papers.filter((p) => p.type === typeFilter);
+      const results = $("results");
+      if (!append) results.replaceChildren();
+      results.append(...papers.map(card));
+      if (!results.children.length) results.append(emptyBox(
+        'No papers match that yet.', "search"));
+      $("count").textContent = `${data.total} paper${data.total === 1 ? "" : "s"}`;
+      state.offset += data.papers.length;
+      $("more").hidden = state.offset >= data.total;
+    }
+
+    function syncChips() {
+      document.querySelectorAll("#sorts .chip").forEach((c) => c.classList.toggle("on",
+        c.dataset.picks ? state.picks === "1" : !state.picks && c.dataset.sort === state.sort));
+    }
+
+    (async () => {
+      const meta = await api("/api/meta");
+      $("subject").append(...meta.subjects.map((s) => new Option(s, s, false, s === state.subject)));
+      $("type").append(...meta.types.map((t) => new Option(t)));
+      $("q").value = state.q;
+      syncChips();
+      load();
+    })();
+
+    let timer;
+    $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { state.q = $("q").value.trim(); load(); }, 250); });
+    $("filters").addEventListener("submit", (e) => e.preventDefault());
+    $("subject").addEventListener("change", () => { state.subject = $("subject").value; load(); });
+    $("type").addEventListener("change", () => { typeFilter = $("type").value; load(); });
+    $("sorts").addEventListener("click", (e) => {
+      const c = e.target.closest(".chip"); if (!c) return;
+      if (c.dataset.picks) state.picks = state.picks ? "" : "1";
+      else { state.sort = c.dataset.sort; state.picks = ""; }
+      syncChips(); load();
+    });
+    $("more").addEventListener("click", () => load(true));
+  </script>
+</body>
+</html>

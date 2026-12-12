@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title></title>
+  <meta name="description" content="Post your high school research paper and get it read. A free, open archive of student research." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="home">
+  <main class="wrap">
+    <div class="masthead">
+      <p class="intro">A preprint archive for research written by high school students. Anyone can post a paper,
+        with their name or anonymously, and anyone can read it. Nothing here is peer reviewed or formally published
+        (<a href="about.html#preprints">more on that</a>).</p>
+      <form class="searchline" action="explore.html" role="search">
+        <input id="hero-q" name="q" type="search" placeholder="Search titles, abstracts, schools…" aria-label="Search papers" />
+        <button class="btn" type="submit">Search</button>
+      </form>
+    </div>
+
+    <div class="home">
+      <section>
+        <div class="listhead"><h2>Recent papers</h2><a href="explore.html?sort=new">all papers</a></div>
+        <div class="grid" id="newest"></div>
+
+        <div id="popular-wrap" hidden>
+          <div class="listhead"><h2>Most read</h2><a href="explore.html?sort=views">more</a></div>
+          <div class="grid" id="popular"></div>
+        </div>
+
+        <div id="picks-wrap" hidden>
+          <div class="listhead"><h2>Curators’ picks</h2><a href="explore.html?picks=1">more</a></div>
+          <div class="grid" id="picks"></div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="box">
+          <h3>Posting a paper</h3>
+          <p>Upload a PDF or paste the text, add a short abstract, and it goes up straight away with its own link.
+            It takes a few minutes.</p>
+          <p><a class="btn primary" href="post.html">Post a paper</a></p>
+        </div>
+        <div class="box">
+          <h3>Subjects</h3>
+          <ul class="plainlist" id="subjects"></ul>
+        </div>
+        <div class="box" id="schools-wrap" hidden>
+          <h3>Schools</h3>
+          <ul class="plainlist" id="schools"></ul>
+        </div>
+        <p class="small muted" id="stats"></p>
+      </aside>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="preview.js"></script>
+  <script>
+    (async () => {
+      const [meta, newest, popular, picks] = await Promise.all([
+        api("/api/meta"),
+        api("/api/papers?sort=new&limit=15"),
+        api("/api/papers?sort=views&limit=5"),
+        api("/api/papers?picks=1&limit=5"),
+      ]);
+      const t = meta.totals;
+      document.getElementById("stats").textContent = t.papers
+        ? `${t.papers} paper${t.papers === 1 ? "" : "s"} from ${t.schools} school${t.schools === 1 ? "" : "s"} so far.`
+        : "";
+
+      const newestEl = document.getElementById("newest");
+      newestEl.replaceChildren(...(newest.papers.length ? newest.papers.map(card)
+        : [emptyBox('Nothing has been posted yet. <a href="post.html">Post the first paper.</a>')]));
+      // Only show "most read" once papers have actually been read.
+      const read = popular.papers.filter((p) => p.views > 0);
+      if (read.length) { document.getElementById("popular-wrap").hidden = false; document.getElementById("popular").replaceChildren(...read.map(card)); }
+      if (picks.papers.length) { document.getElementById("picks-wrap").hidden = false; document.getElementById("picks").replaceChildren(...picks.papers.map(card)); }
+
+      document.getElementById("subjects").innerHTML = meta.subjects.map((s) =>
+        `<li><a href="explore.html?subject=${encodeURIComponent(s)}">${esc(s)}</a>${meta.subjectCounts[s] ? ` <span class="muted">(${meta.subjectCounts[s]})</span>` : ""}</li>`).join("");
+
+      if (meta.topSchools.length) {
+        document.getElementById("schools-wrap").hidden = false;
+        document.getElementById("schools").innerHTML = meta.topSchools.map((s) =>
+          `<li><a href="${schoolUrl(s.school)}">${esc(s.school)}</a> <span class="muted">(${s.papers})</span></li>`).join("");
+      }
+    })();
+  </script>
+</body>
+</html>

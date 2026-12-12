@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Curator tools</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="curate">
+  <main class="wrap">
+    <h1>Curator tools</h1>
+    <form id="login" class="stack form-card" style="max-width:400px">
+      <label>Curator password <input type="password" id="pw" autocomplete="current-password" /></label>
+      <div id="login-err" class="msg err" hidden>Wrong password.</div>
+      <div><button class="btn primary" type="submit">Sign in</button></div>
+    </form>
+
+    <div id="panel" hidden>
+      <p class="muted">Feature great papers as Curators’ picks, review reports, and hide or delete papers that break
+        the guidelines. Hidden papers disappear from the site but can be restored; deleting is permanent.</p>
+      <div class="chips" id="filter" style="margin-bottom:14px">
+        <span class="chip on" data-f="all">All</span>
+        <span class="chip" data-f="reported">Reported</span>
+        <span class="chip" data-f="hidden">Hidden</span>
+        <span class="chip" data-f="pick">Picks</span>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Paper</th><th>Stats</th><th>Reports</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <p><button class="btn ghost" id="logout">Sign out</button></p>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="preview.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let pw = sessionStorage.getItem("cr.curator") || "";
+    let papers = [], filter = "all";
+    const auth = () => ({ headers: { "X-Curator-Password": pw } });
+
+    async function load() {
+      try {
+        papers = (await api("/api/curator/papers", auth())).papers;
+      } catch {
+        sessionStorage.removeItem("cr.curator");
+        $("login").hidden = false; $("panel").hidden = true;
+        if (pw) $("login-err").hidden = false;
+        return;
+      }
+      sessionStorage.setItem("cr.curator", pw);
+      $("login").hidden = true; $("panel").hidden = false;
+      render();
+    }
+
+    function render() {
+      const list = papers.filter((p) => filter === "all" || (filter === "reported" && p.reports.length)
+        || (filter === "hidden" && p.hidden) || (filter === "pick" && p.pick));
+      $("rows").innerHTML = list.map((p) => `
+        <tr class="${p.hidden ? "hidden-row" : ""}" data-id="${esc(p.id)}">
+          <td><a href="paper.html?id=${encodeURIComponent(p.id)}" target="_blank">${esc(p.title)}</a><br/>
+            <span class="muted small">${esc(p.authors)} · ${esc(p.school)} · ${timeAgo(p.createdAt)}</span>
+            ${p.hidden ? '<br/><span class="warn small">Hidden</span>' : ""}${p.pick ? ' <span class="pick">★ Pick</span>' : ""}</td>
+          <td class="small">▲ ${p.upvotes}<br/>👁 ${p.views}</td>
+          <td class="small">${p.reports.length ? p.reports.map((r) => `<div class="warn">“${esc(r.reason)}”</div>`).join("") : '<span class="muted">None</span>'}</td>
+          <td>
+            <button class="btn ghost sm" data-act="pick">${p.pick ? "Unpick" : "★ Pick"}</button>
+            <button class="btn ghost sm" data-act="hide">${p.hidden ? "Restore" : "Hide"}</button>
+            ${p.reports.length ? '<button class="btn ghost sm" data-act="resolve">Dismiss reports</button>' : ""}
+            <button class="btn ghost sm" data-act="delete" style="color:var(--danger)">Delete</button>
+          </td>
+        </tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing here.</td></tr>`;
+    }
+
+    $("rows").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]"); if (!btn) return;
+      const id = btn.closest("tr").dataset.id;
+      const p = papers.find((x) => x.id === id);
+      const body = { pick: { pick: !p.pick }, hide: { hidden: !p.hidden }, resolve: { resolveReports: true },
+                     delete: { action: "delete" } }[btn.dataset.act];
+      if (body.action === "delete" && !confirm(`Permanently delete “${p.title}” and its PDF? This can’t be undone.`)) return;
+      await api(`/api/curator/papers/${encodeURIComponent(id)}`, { method: "POST", body, ...auth() });
+      load();
+    });
+    $("filter").addEventListener("click", (e) => {
+      const c = e.target.closest(".chip"); if (!c) return;
+      filter = c.dataset.f;
+      document.querySelectorAll("#filter .chip").forEach((x) => x.classList.toggle("on", x === c));
+      render();
+    });
+    $("login").addEventListener("submit", (e) => { e.preventDefault(); pw = $("pw").value; load(); });
+    $("logout").addEventListener("click", () => { sessionStorage.removeItem("cr.curator"); location.reload(); });
+    if (pw) load();
+  </script>
+</body>
+</html>
